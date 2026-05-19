@@ -1,0 +1,376 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ExerciseType {
+  FIX_COMPILER_ERROR
+  FILL_BLANK
+  IMPLEMENT_FUNCTION
+  REFACTOR_CLONE
+  WRITE_TESTS
+  EXPLAIN_OWNERSHIP
+  CHOOSE_LIFETIME
+  TS_TO_RUST
+  OPTIMIZE_ITERATOR
+  UNSAFE_INVARIANT
+}
+
+enum QuizType {
+  MULTIPLE_CHOICE
+  CODE_OUTPUT
+  COMPILER_DIAGNOSIS
+  DRAG_ORDERING
+  CONCEPT_MATCHING
+  SHORT_ANSWER
+}
+
+enum LevelStatus {
+  LOCKED
+  AVAILABLE
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum MissionTaskType {
+  READING
+  CODING
+  DEBUGGING
+  QUIZ
+  PROJECT
+  REFLECTION
+}
+
+enum ActivityType {
+  LESSON_COMPLETED
+  EXERCISE_PASSED
+  EXERCISE_FAILED
+  QUIZ_PASSED
+  QUIZ_FAILED
+  PROJECT_MILESTONE
+  LEVEL_COMPLETED
+  REVIEW_COMPLETED
+  MISSION_COMPLETED
+}
+
+model User {
+  id               String   @id @default(cuid())
+  email            String   @unique
+  name             String
+  passwordHash     String?
+  currentLevelNum  Int      @default(0)
+  streak           Int      @default(0)
+  totalMinutes     Int      @default(0)
+  completedChallenges Int   @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  progress          UserProgress?
+  levelStatuses     UserLevelStatus[]
+  exerciseAttempts  ExerciseAttempt[]
+  quizAttempts      QuizAttempt[]
+  projectProgress   UserProjectProgress[]
+  dailyMissions     UserDailyMission[]
+  reviewItems       ReviewItem[]
+  activityLogs      ActivityLog[]
+  completedLessons  UserLessonCompletion[]
+}
+
+model Level {
+  id              String   @id @default(cuid())
+  number          Int      @unique
+  slug            String   @unique
+  title           String
+  summary         String   @db.Text
+  estimatedHours  Float
+  topics          Json
+  officialLinks   Json
+  checkpointText  String   @db.Text
+  order           Int
+
+  lessons         Lesson[]
+  exercises       Exercise[]
+  quizQuestions   QuizQuestion[]
+  projects        Project[]
+  userStatuses    UserLevelStatus[]
+}
+
+model Lesson {
+  id            String   @id @default(cuid())
+  levelId       String
+  slug          String   @unique
+  title         String
+  content       String   @db.Text
+  order         Int
+  officialLinks Json
+  estimatedMinutes Int   @default(20)
+
+  level         Level    @relation(fields: [levelId], references: [id], onDelete: Cascade)
+  exercises     Exercise[]
+  concepts      ConceptOnLesson[]
+  completions   UserLessonCompletion[]
+
+  @@index([levelId])
+}
+
+model Concept {
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  title           String
+  explanation     String   @db.Text
+  tsAnalogy       String   @db.Text
+  rustExample     String   @db.Text
+  commonErrors    Json
+  antiPatterns    Json
+  officialLinks   Json
+  relatedLevelIds Json
+  tags            String[]
+
+  lessons         ConceptOnLesson[]
+  exercises       ExerciseConcept[]
+  reviewItems     ReviewItem[]
+}
+
+model ConceptOnLesson {
+  lessonId  String
+  conceptId String
+  lesson    Lesson  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  concept   Concept @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@id([lessonId, conceptId])
+}
+
+model Exercise {
+  id              String       @id @default(cuid())
+  levelId         String
+  lessonId        String?
+  slug            String       @unique
+  title           String
+  type            ExerciseType
+  instructions    String       @db.Text
+  starterCode     String       @db.Text
+  solutionCode    String       @db.Text
+  expectedOutput  String?
+  hints           Json
+  testCases       Json
+  explanation     String       @db.Text
+  order           Int
+
+  level           Level        @relation(fields: [levelId], references: [id], onDelete: Cascade)
+  lesson          Lesson?      @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  concepts        ExerciseConcept[]
+  attempts        ExerciseAttempt[]
+
+  @@index([levelId])
+}
+
+model ExerciseConcept {
+  exerciseId String
+  conceptId  String
+  exercise   Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  concept    Concept  @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@id([exerciseId, conceptId])
+}
+
+model ExerciseAttempt {
+  id            String   @id @default(cuid())
+  userId        String
+  exerciseId    String
+  passed        Boolean
+  code          String   @db.Text
+  output        String?  @db.Text
+  attemptNumber Int
+  createdAt     DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exercise Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+
+  @@index([userId, exerciseId])
+}
+
+model QuizQuestion {
+  id            String   @id @default(cuid())
+  levelId       String
+  slug          String   @unique
+  type          QuizType
+  question      String   @db.Text
+  options       Json?
+  correctAnswer String
+  explanation   String   @db.Text
+  order         Int
+
+  level     Level         @relation(fields: [levelId], references: [id], onDelete: Cascade)
+  attempts  QuizAttempt[]
+
+  @@index([levelId])
+}
+
+model QuizAttempt {
+  id         String   @id @default(cuid())
+  userId     String
+  questionId String
+  correct    Boolean
+  answer     String
+  createdAt  DateTime @default(now())
+
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Project {
+  id           String   @id @default(cuid())
+  levelId      String?
+  slug         String   @unique
+  title        String
+  overview     String   @db.Text
+  goals        Json
+  fileStructure Json
+  tasks        Json
+  testsToPass  Json
+  hints        Json
+  extensions   Json
+  isCapstone   Boolean  @default(false)
+  order        Int
+
+  level       Level?              @relation(fields: [levelId], references: [id], onDelete: SetNull)
+  milestones  ProjectMilestone[]
+  userProgress UserProjectProgress[]
+}
+
+model ProjectMilestone {
+  id          String @id @default(cuid())
+  projectId   String
+  title       String
+  description String @db.Text
+  order       Int
+
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  completions UserProjectProgress[]
+
+  @@index([projectId])
+}
+
+model UserProjectProgress {
+  id          String   @id @default(cuid())
+  userId      String
+  projectId   String
+  milestoneId String?
+  completed   Boolean  @default(false)
+  updatedAt   DateTime @updatedAt
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project   Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  milestone ProjectMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, projectId, milestoneId])
+  @@index([userId])
+}
+
+model UserProgress {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  currentLevelId    String?
+  currentLessonId   String?
+  currentProjectId  String?
+  progressPercent   Float    @default(0)
+  weakConceptSlugs  Json     @default("[]")
+  recommendedExerciseSlug String?
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserLevelStatus {
+  id       String      @id @default(cuid())
+  userId   String
+  levelId  String
+  status   LevelStatus @default(LOCKED)
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  level Level @relation(fields: [levelId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, levelId])
+}
+
+model UserLessonCompletion {
+  id          String   @id @default(cuid())
+  userId      String
+  lessonId    String
+  completedAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+}
+
+model DailyMission {
+  id          String @id @default(cuid())
+  dayNumber   Int    @unique
+  title       String
+  description String @db.Text
+  tasks       Json
+
+  userMissions UserDailyMission[]
+}
+
+model UserDailyMission {
+  id          String   @id @default(cuid())
+  userId      String
+  missionId   String
+  completed   Boolean  @default(false)
+  completedAt DateTime?
+
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mission DailyMission @relation(fields: [missionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, missionId])
+}
+
+model CompilerErrorExample {
+  id              String @id @default(cuid())
+  errorCode       String
+  slug            String @unique
+  rawError        String @db.Text
+  concept         String
+  meaning         String @db.Text
+  commonCause     String @db.Text
+  minimalFix      String @db.Text
+  idiomaticFix    String @db.Text
+  relatedLesson   String
+  practiceSlugs   Json
+}
+
+model ReviewItem {
+  id             String    @id @default(cuid())
+  userId         String
+  conceptId      String
+  masteryScore   Int       @default(50)
+  lastReviewedAt DateTime?
+  nextReviewAt   DateTime?
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  concept Concept @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, conceptId])
+}
+
+model ActivityLog {
+  id        String       @id @default(cuid())
+  userId    String
+  type      ActivityType
+  message   String
+  metadata  Json?
+  createdAt DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
